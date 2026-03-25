@@ -1,0 +1,139 @@
+/*
+  # Missing Person Identification System Database Schema
+
+  ## Overview
+  This migration creates the database structure for a Missing Person Identification System
+  with face recognition capabilities.
+
+  ## New Tables
+  
+  ### 1. `missing_persons`
+  Stores information about reported missing persons
+  - `id` (uuid, primary key) - Unique identifier
+  - `name` (text) - Full name of missing person
+  - `age` (integer) - Age of missing person
+  - `gender` (text) - Gender
+  - `description` (text) - Physical description and other details
+  - `last_seen_location` (text) - Last known location
+  - `image_url` (text) - URL to uploaded photo
+  - `face_descriptor` (jsonb) - Facial recognition data (128-dimension array)
+  - `status` (text) - Status: 'missing', 'found', 'closed'
+  - `reported_at` (timestamptz) - When the report was filed
+  - `created_at` (timestamptz) - Record creation timestamp
+
+  ### 2. `found_persons`
+  Stores reports of found persons with images for matching
+  - `id` (uuid, primary key) - Unique identifier
+  - `image_url` (text) - URL to uploaded/captured photo
+  - `location` (text) - Where the person was found
+  - `description` (text) - Additional details
+  - `face_descriptor` (jsonb) - Facial recognition data
+  - `reported_at` (timestamptz) - When the report was submitted
+  - `created_at` (timestamptz) - Record creation timestamp
+
+  ### 3. `match_results`
+  Stores face recognition match results
+  - `id` (uuid, primary key) - Unique identifier
+  - `missing_person_id` (uuid, foreign key) - Reference to missing person
+  - `found_person_id` (uuid, foreign key) - Reference to found person report
+  - `similarity_score` (numeric) - Match confidence (0-100)
+  - `matched_at` (timestamptz) - When the match was detected
+  - `status` (text) - Status: 'pending', 'confirmed', 'rejected'
+
+  ## Security
+  - Enable RLS on all tables
+  - Public read access for missing persons (to allow searching)
+  - Authenticated users can create reports
+  - All users can view match results
+*/
+
+-- Create missing_persons table
+CREATE TABLE IF NOT EXISTS missing_persons (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  age integer NOT NULL,
+  gender text NOT NULL,
+  description text,
+  last_seen_location text NOT NULL,
+  image_url text NOT NULL,
+  face_descriptor jsonb,
+  status text DEFAULT 'missing' CHECK (status IN ('missing', 'found', 'closed')),
+  reported_at timestamptz DEFAULT now(),
+  created_at timestamptz DEFAULT now()
+);
+
+-- Create found_persons table
+CREATE TABLE IF NOT EXISTS found_persons (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  image_url text NOT NULL,
+  location text NOT NULL,
+  description text,
+  face_descriptor jsonb,
+  reported_at timestamptz DEFAULT now(),
+  created_at timestamptz DEFAULT now()
+);
+
+-- Create match_results table
+CREATE TABLE IF NOT EXISTS match_results (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  missing_person_id uuid REFERENCES missing_persons(id) ON DELETE CASCADE,
+  found_person_id uuid REFERENCES found_persons(id) ON DELETE CASCADE,
+  similarity_score numeric(5,2) NOT NULL,
+  matched_at timestamptz DEFAULT now(),
+  status text DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected'))
+);
+
+-- Enable Row Level Security
+ALTER TABLE missing_persons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE found_persons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE match_results ENABLE ROW LEVEL SECURITY;
+
+-- Policies for missing_persons (public read, anyone can report)
+CREATE POLICY "Anyone can view missing persons"
+  ON missing_persons FOR SELECT
+  TO public
+  USING (true);
+
+CREATE POLICY "Anyone can report missing persons"
+  ON missing_persons FOR INSERT
+  TO public
+  WITH CHECK (true);
+
+CREATE POLICY "Anyone can update missing persons status"
+  ON missing_persons FOR UPDATE
+  TO public
+  USING (true)
+  WITH CHECK (true);
+
+-- Policies for found_persons (public read and create)
+CREATE POLICY "Anyone can view found persons"
+  ON found_persons FOR SELECT
+  TO public
+  USING (true);
+
+CREATE POLICY "Anyone can report found persons"
+  ON found_persons FOR INSERT
+  TO public
+  WITH CHECK (true);
+
+-- Policies for match_results (public read and create)
+CREATE POLICY "Anyone can view match results"
+  ON match_results FOR SELECT
+  TO public
+  USING (true);
+
+CREATE POLICY "Anyone can create match results"
+  ON match_results FOR INSERT
+  TO public
+  WITH CHECK (true);
+
+CREATE POLICY "Anyone can update match results"
+  ON match_results FOR UPDATE
+  TO public
+  USING (true)
+  WITH CHECK (true);
+
+-- Create indexes for better query performance
+CREATE INDEX IF NOT EXISTS idx_missing_persons_status ON missing_persons(status);
+CREATE INDEX IF NOT EXISTS idx_match_results_similarity ON match_results(similarity_score DESC);
+CREATE INDEX IF NOT EXISTS idx_match_results_missing_person ON match_results(missing_person_id);
